@@ -1,0 +1,26 @@
+{
+  "version": "0.3.3",
+  "kind": "workflow",
+  "order": 21,
+  "icon": "play",
+  "category": "tool",
+  "difficulty": 1,
+  "ease": 5,
+  "cost": "free",
+  "requires": [
+    "film"
+  ],
+  "title": {
+    "zh-CN": "Todo 视频编辑",
+    "en": "Todo Video Editor"
+  },
+  "summary": {
+    "zh-CN": "本地预览、打开常驻 H5 预览端，并通过预设图度线上服务生成配音、音乐、音效、图片和视频；做完默认只给预览地址，不主动导出 MP4。",
+    "en": "Preview and open a persistent local H5 Studio, plus preset online media generation for voice, music, sfx, images and video; finished videos get a preview URL first, never an automatic MP4 export."
+  },
+  "details": {
+    "zh-CN": "固定服务地址 https://api.chutuhao.com/api/v1，固定 provider=platform。preview.py open 启动/复用常驻 Studio 并返回 H5 URL；render 必须带 --confirmed 才导出 MP4。service.py doctor 检查环境，doctor --fix 修运行时，update --check/update 检查并安装 skill 新版本，status/models/get 检查服务、查看能力、生成媒体。",
+    "en": "Fixed service https://api.chutuhao.com/api/v1 and provider=platform. preview.py open starts or reuses a persistent Studio and prints the H5 URL; render requires --confirmed before exporting MP4. service.py doctor checks the runtime, doctor --fix repairs runtime issues, update --check/update checks and installs newer skill versions, and status/models/get handle service state, capabilities and media generation."
+  },
+  "cover": null
+}

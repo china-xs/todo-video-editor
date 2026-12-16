@@ -1,0 +1,35 @@
+{
+  "name": "@chutuhao/todo-video-editor",
+  "version": "0.3.3",
+  "description": "Install and update the local todo-video-editor agent skill for WorkBuddy and OpenFilm.",
+  "type": "module",
+  "bin": {
+    "todo-video-editor": "./bin/cli.mjs"
+  },
+  "files": [
+    "bin",
+    "skills",
+    "version.json",
+    "README.md"
+  ],
+  "scripts": {
+    "check": "node bin/cli.mjs check"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/goodluckekin-pixel/todo-video-editor.git"
+  },
+  "keywords": [
+    "workbuddy",
+    "openfilm",
+    "video-editor",
+    "agent-skills"
+  ]
+}
