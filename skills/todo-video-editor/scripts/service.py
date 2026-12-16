@@ -8,7 +8,13 @@ The service address and provider are fixed for this skill:
 
 Users should not configure keys or providers by hand. This wrapper calls the
 built-in OpenFilm `platform` provider through `openfilm media get --via platform`.
+
+Sign-in talks directly to the fixed service (api.chutuhao.com) with the Todos
+device authorization flow, then writes the long-lived key into OpenFilm's own
+providers.json. No OpenFilm source change and no local Studio are required to
+log in.
 """
+import hashlib
 import json
 import os
 import re
@@ -20,6 +26,7 @@ import tarfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 import zipfile
 from pathlib import Path
 
@@ -28,7 +35,14 @@ SERVICE_STUDIO = f"{SERVICE_API}/studio"
 PROVIDER = "platform"
 SIGNIN_PROVIDER = "openfilm"
 
-SKILL_VERSION = "0.3.3"
+# Device authorization flow on the fixed service. These are the same endpoints
+# OpenFilm's desktop `openfilm` sign-in uses, called directly by this skill.
+AUTH_DEVICE_START = f"{SERVICE_API}/auth/todo/device"
+AUTH_DEVICE_TOKEN = f"{SERVICE_API}/auth/todo/device/token"
+AUTH_STUDIO_KEY = f"{SERVICE_API}/todo/studio-key"
+LOGIN_TIMEOUT_SECONDS = 300
+
+SKILL_VERSION = "0.3.5"
 SKILL_NAME = "todo-video-editor"
 SKILL_SOURCE_DIR = Path(__file__).resolve().parents[1]
 SOURCE_META_FILE = SKILL_SOURCE_DIR / ".source.json"
@@ -163,6 +177,65 @@ def http_json(url, timeout=30):
     req = urllib.request.Request(url, headers={"User-Agent": "todo-video-editor"})
     with urllib.request.urlopen(req, timeout=timeout) as res:
         return json.loads(res.read().decode("utf-8", "replace"))
+
+
+def service_post(url, payload=None, headers=None, timeout=30):
+    """POST JSON to the fixed service. Returns (status_code, parsed_body).
+
+    HTTP errors are returned rather than raised: the device flow needs the raw
+    status (e.g. 428 = authorization pending) to decide what to do next.
+    """
+    body = json.dumps(payload if payload is not None else {}).encode("utf-8")
+    head = {"User-Agent": "todo-video-editor", "content-type": "application/json"}
+    if headers:
+        head.update(headers)
+    req = urllib.request.Request(url, data=body, headers=head, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            raw = res.read().decode("utf-8", "replace")
+            return res.status, json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", "replace")
+        try:
+            return e.code, json.loads(raw) if raw.strip() else {}
+        except Exception:
+            return e.code, {"error": {"message": raw.strip()[:300]}}
+    except Exception as e:
+        return 0, {"error": {"message": str(e)}}
+
+
+def service_post_bearer(url, token, timeout=15):
+    """POST with an Authorization header to exchange an access token for a key."""
+    req = urllib.request.Request(
+        url, data=b"", method="POST",
+        headers={"User-Agent": "todo-video-editor", "authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            raw = res.read().decode("utf-8", "replace")
+            return res.status, json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", "replace")
+        try:
+            return e.code, json.loads(raw) if raw.strip() else {}
+        except Exception:
+            return e.code, {"error": {"message": raw.strip()[:300]}}
+    except Exception as e:
+        return 0, {"error": {"message": str(e)}}
+
+
+def envelope_message(body):
+    if not isinstance(body, dict):
+        return str(body)[:200]
+    err = body.get("error")
+    if isinstance(err, dict):
+        return str(err.get("message") or err)[:200]
+    return str(err or body.get("message") or body)[:200]
+
+
+def account_id(key):
+    """OpenFilm's accountId(): sha256('account\\n' + key), first 16 hex chars."""
+    return hashlib.sha256(("account\n" + str(key)).encode("utf-8")).hexdigest()[:16]
 
 
 def download_file(url, dest, timeout=120):
@@ -485,6 +558,7 @@ def settings_snapshot():
     return {
         "platform_plain": bool(keys.get("platform")),
         "platform_sealed": bool(sealed.get("platform")),
+        "platform_expired": bool(data.get("expiredPlatformAccount")),
         "signin_plain": bool(keys.get("openfilm")),
         "signin_sealed": bool(sealed.get("openfilm")),
         "use": data.get("use") or {},
@@ -519,8 +593,10 @@ def cmd_status():
     run = read_run()
     print(f"studio:      {run['origin']}" if run else "studio:      not running")
     snap = settings_snapshot()
-    if snap["platform_plain"]:
+    if snap["platform_plain"] and not snap["platform_expired"]:
         platform = "yes"
+    elif snap["platform_plain"] and snap["platform_expired"]:
+        platform = "expired (run login again)"
     elif snap["platform_sealed"]:
         platform = "sealed (desktop app only)"
     else:
@@ -607,8 +683,11 @@ def cmd_doctor(project="."):
     print(f"studio:      {run['origin']}" if run else "studio:      not running (ok for look/render; login/models will start it)")
 
     snap = settings_snapshot()
-    if snap["platform_plain"]:
+    if snap["platform_plain"] and not snap["platform_expired"]:
         print("platform key: ok (plain, usable by CLI Studio)")
+    elif snap["platform_plain"] and snap["platform_expired"]:
+        print("platform key: expired")
+        issues.append("run `python scripts/service.py login` again")
     elif snap["platform_sealed"]:
         print("platform key: sealed (desktop app only)")
         issues.append("run `python scripts/service.py doctor --fix` once for this skill")
@@ -653,10 +732,10 @@ def cmd_fix(project=".", no_login=False):
         print("fix: login skipped (--no-login)")
     else:
         snap = settings_snapshot()
-        if snap["platform_plain"]:
+        if snap["platform_plain"] and not snap["platform_expired"]:
             print("fix: platform key already usable")
         else:
-            print("fix: platform key missing/sealed; opening the skill login flow")
+            print("fix: platform key missing/sealed/expired; starting api.chutuhao.com device login")
             rc = cmd_login(force=True)
             if rc != 0:
                 print("fix: login was not completed")
@@ -736,27 +815,142 @@ def provider_source(state, provider_id):
     return None
 
 
-def cmd_login(force=False):
-    ensure_studio()
+def write_device_keys(refresh_token, email, studio_key):
+    """Persist device-flow credentials into OpenFilm's own providers.json.
+
+    A plain key wins over a sealed one of the same provider, so writing
+    `keys.platform` here makes the platform provider usable by the CLI Studio
+    without touching any OpenFilm source file.
+    """
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+
+    keys = data.get("keys") if isinstance(data.get("keys"), dict) else {}
+    keys = dict(keys)
+    keys["openfilm"] = refresh_token
+    if studio_key:
+        keys["platform"] = studio_key
+    else:
+        keys.pop("platform", None)
+    data["keys"] = keys
+
+    accounts = data.get("accounts") if isinstance(data.get("accounts"), dict) else {}
+    accounts = dict(accounts)
+    if email:
+        accounts["openfilm"] = email
+        if studio_key:
+            accounts["platform"] = email
+    else:
+        accounts.pop("openfilm", None)
+        if studio_key:
+            accounts.pop("platform", None)
+    data["accounts"] = accounts
+
+    # Match OpenFilm's own sign-in bookkeeping.
+    data["expiredPlatformAccount"] = None
+    data["platformKeyAccount"] = account_id(refresh_token)
+    off = data.get("off")
+    data["off"] = [x for x in off if isinstance(x, str) and x not in ("openfilm", "platform")] if isinstance(off, list) else []
+
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(SETTINGS_FILE)
+    try:
+        SETTINGS_FILE.chmod(0o600)
+    except Exception:
+        pass
+
+
+def cmd_login(force=False, open_browser=True):
+    """Sign in directly against api.chutuhao.com with the device flow.
+
+    No local Studio and no OpenFilm source change are involved. The long-lived
+    studio key is written straight into ~/.openfilm/providers.json.
+    """
     snap = settings_snapshot()
-    state = api("GET", "/api/providers")
-    if not force and snap["platform_plain"] and provider_source(state, PROVIDER):
-        print("already signed in; platform provider is connected.")
+    if not force and snap["platform_plain"] and not snap["platform_expired"]:
+        print("already signed in; platform key is present and usable.")
         return 0
-    api("POST", f"/api/providers/{SIGNIN_PROVIDER}/sign-in", {})
-    print("登录页已打开。请在浏览器完成授权；skill 会自动等待。")
-    deadline = time.time() + 300
+
+    print(f"== todo-video-editor login {SKILL_VERSION} ==")
+    print(f"service: {SERVICE_API}")
+
+    status, body = service_post(AUTH_DEVICE_START, {}, timeout=20)
+    device = body.get("data") if isinstance(body, dict) else None
+    if (not 200 <= status < 300 or not isinstance(device, dict)
+            or not isinstance(device.get("device_code"), str)
+            or not isinstance(device.get("verification_url"), str)):
+        print(f"login: could not start device authorization ({status}): {envelope_message(body)}")
+        return 1
+
+    device_code = device["device_code"]
+    verification_url = device["verification_url"]
+    try:
+        interval = max(1, int(device.get("interval") or 3))
+    except Exception:
+        interval = 3
+
+    print("请在浏览器打开下面的地址并完成授权：")
+    print(verification_url)
+    if open_browser:
+        try:
+            webbrowser.open(verification_url)
+            print("browser: 已尝试自动打开登录页。")
+        except Exception as e:
+            print(f"browser: 自动打开失败（{e}），请手动打开上面的地址。")
+    print("skill 会在这里等待授权完成（最长 5 分钟）。")
+
+    deadline = time.time() + LOGIN_TIMEOUT_SECONDS
     while time.time() < deadline:
-        time.sleep(3)
-        snap = settings_snapshot()
-        state = api("GET", "/api/providers")
-        if snap["platform_plain"] and provider_source(state, PROVIDER):
-            print("登录完成；platform provider 已连接，skill 可以使用明文 key。")
-            return 0
-        if not state.get("signingIn") and not snap["signin_plain"] and not snap["signin_sealed"]:
-            print("登录未完成。请重试 `python scripts/service.py login`。")
-            return 1
-    print("等待登录超时。请重试 `python scripts/service.py login`。")
+        time.sleep(interval)
+        status, body = service_post(AUTH_DEVICE_TOKEN, {"device_code": device_code}, timeout=20)
+        data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else {}
+        refresh_token = data.get("refresh_token")
+        if status == 200 and isinstance(refresh_token, str) and refresh_token:
+            access_token = data.get("access_token") if isinstance(data.get("access_token"), str) else None
+            user = data.get("user") if isinstance(data.get("user"), dict) else {}
+            email = user.get("email") if isinstance(user.get("email"), str) else None
+
+            studio_key = None
+            if access_token:
+                for _ in range(2):
+                    kstatus, kbody = service_post_bearer(AUTH_STUDIO_KEY, access_token, timeout=15)
+                    kd = kbody.get("data") if isinstance(kbody, dict) and isinstance(kbody.get("data"), dict) else {}
+                    if kstatus == 200 and isinstance(kd.get("key"), str) and kd["key"]:
+                        studio_key = kd["key"]
+                        break
+                    if kstatus in (0, 500, 502, 503, 504):
+                        time.sleep(1)
+                        continue
+                    print(f"login: studio-key exchange failed ({kstatus}): {envelope_message(kbody)}")
+                    break
+
+            if not studio_key:
+                # Keep the account sign-in, but do not fake a usable platform key.
+                write_device_keys(refresh_token, email, None)
+                print("login: 账号已登录，但服务未返回可用的 studio key。")
+                print("login: platform provider 仍不可用，请稍后重试 `python scripts/service.py login`。")
+                return 1
+
+            write_device_keys(refresh_token, email, studio_key)
+            print("login: 登录完成；platform key 已写入", SETTINGS_FILE)
+            if email:
+                print(f"login: account {email}")
+            return 0 if settings_snapshot()["platform_plain"] else 1
+        err = body.get("error") if isinstance(body, dict) else None
+        err_code = err.get("code") if isinstance(err, dict) else None
+        if status in (428, 429) or err_code in ("authorization_pending", "slow_down"):
+            if status == 429 or err_code == "slow_down":
+                interval = min(interval + 2, 10)
+            continue
+        print(f"login: device authorization failed ({status}): {envelope_message(body)}")
+        return 1
+    print("login: 等待授权超时，请重试 `python scripts/service.py login`。")
     return 1
 
 
@@ -1060,7 +1254,11 @@ def main():
     if cmd == "models":
         return cmd_models()
     if cmd == "login":
-        return cmd_login(force=False)
+        unknown = [x for x in rest if x != "--no-browser"]
+        if unknown:
+            print("unknown option:", unknown[0])
+            return 2
+        return cmd_login(force=False, open_browser="--no-browser" not in rest)
     if cmd == "get":
         project = "."
         if rest and rest[0] == "--project":

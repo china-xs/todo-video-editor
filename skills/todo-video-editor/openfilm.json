@@ -1,5 +1,5 @@
 {
-  "version": "0.3.3",
+  "version": "0.3.5",
   "kind": "workflow",
   "order": 21,
   "icon": "play",
@@ -15,12 +15,12 @@
     "en": "Todo Video Editor"
   },
   "summary": {
-    "zh-CN": "本地预览、打开常驻 H5 预览端，并通过预设图度线上服务生成配音、音乐、音效、图片和视频；做完默认只给预览地址，不主动导出 MP4。",
-    "en": "Preview and open a persistent local H5 Studio, plus preset online media generation for voice, music, sfx, images and video; finished videos get a preview URL first, never an automatic MP4 export."
+    "zh-CN": "本地预览、生成自包含 HTML 预览（不依赖本地服务、关掉重开依旧可用），并通过预设图度线上服务生成配音、音乐、音效、图片和视频；做完默认只给预览文件，不主动导出 MP4。",
+    "en": "Local preview and a self-contained HTML preview (no local server needed, still works after reopening), plus preset online media generation for voice, music, sfx, images and video; finished videos get a preview file first, never an automatic MP4 export."
   },
   "details": {
-    "zh-CN": "固定服务地址 https://api.chutuhao.com/api/v1，固定 provider=platform。preview.py open 启动/复用常驻 Studio 并返回 H5 URL；render 必须带 --confirmed 才导出 MP4。service.py doctor 检查环境，doctor --fix 修运行时，update --check/update 检查并安装 skill 新版本，status/models/get 检查服务、查看能力、生成媒体。",
-    "en": "Fixed service https://api.chutuhao.com/api/v1 and provider=platform. preview.py open starts or reuses a persistent Studio and prints the H5 URL; render requires --confirmed before exporting MP4. service.py doctor checks the runtime, doctor --fix repairs runtime issues, update --check/update checks and installs newer skill versions, and status/models/get handle service state, capabilities and media generation."
+    "zh-CN": "固定服务地址 https://api.chutuhao.com/api/v1，固定 provider=platform。登录直连 api.chutuhao.com 设备授权，长期 key 写入 OpenFilm 的 providers.json，不改 OpenFilm 源码。preview.py standalone 把画面脚本与全部配音内嵌成一个 HTML，预览不依赖 Studio、任务结束后依旧可用；preview.py open 打开 Studio 编辑器（会话级）；render 必须带 --confirmed 才导出 MP4。service.py doctor 检查环境，doctor --fix 修运行时，update --check/update 检查并安装 skill 新版本，status/models/get 检查服务、查看能力、生成媒体。",
+    "en": "Fixed service https://api.chutuhao.com/api/v1 and provider=platform. Sign-in uses the api.chutuhao.com device flow directly and writes the long-lived key into OpenFilm's providers.json without changing OpenFilm source. preview.py standalone inlines the drawing code and all audio into one HTML file, so preview survives after the agent task ends with no Studio; preview.py open opens the session-level Studio editor; render requires --confirmed before exporting MP4. service.py doctor checks the runtime, doctor --fix repairs runtime issues, update --check/update checks and installs newer skill versions, and status/models/get handle service state, capabilities and media generation."
   },
   "cover": null
 }

@@ -5,7 +5,7 @@ This directory is both:
 1. the GitHub repository source for `goodluckekin-pixel/todo-video-editor`
 2. the npm package source for `@chutuhao/todo-video-editor`
 
-Current version: **0.3.3**
+Current version: **0.3.5**
 
 ## What is included
 
@@ -76,12 +76,12 @@ From this directory:
 ```bash
 git init
 git add .
-git commit -m "release v0.3.3"
+git commit -m "release v0.3.5"
 git branch -M main
 git remote add origin https://github.com/goodluckekin-pixel/todo-video-editor.git
 git push -u origin main
-git tag v0.3.3
-git push origin v0.3.3
+git tag v0.3.5
+git push origin v0.3.5
 ```
 
 If the repository already exists, use `git clone` first and copy these files into it instead of `git init`.
@@ -107,18 +107,19 @@ npm publish --access public
 3. Commit, tag, push.
 4. Publish npm.
 
-Example for `v0.3.4`:
+Example for `v0.3.6`:
 
 ```json
 {
   "name": "todo-video-editor",
-  "version": "0.3.4",
-  "package": "https://github.com/goodluckekin-pixel/todo-video-editor/archive/refs/tags/v0.3.4.zip"
+  "version": "0.3.6",
+  "package": "https://github.com/goodluckekin-pixel/todo-video-editor/archive/refs/tags/v0.3.6.zip"
 }
 ```
 
 ## Notes
 
 - No API keys or credentials are stored in this package.
+- Sign-in goes directly to `api.chutuhao.com` via the device flow; the long-lived key is written into the user's OpenFilm `providers.json`. OpenFilm source is not modified.
 - Runtime repair is handled by `doctor --fix`.
-- Preview is persistent; MP4 rendering requires explicit `--confirmed`.
+- Default preview is a self-contained HTML file (`preview.py standalone`): drawing code and all audio are inlined, so it survives after the agent task ends and needs no Studio. The Studio URL from `preview.py open` is session-level only. MP4 rendering requires explicit `--confirmed`.
